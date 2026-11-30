@@ -7,6 +7,17 @@ configuration:
     name: Show the ROAMiQ AI chat bubble
     description: >-
       Adds a floating ROAMiQ AI button to your dashboards. Turn off to remove it.
+  enable_ai_pilot:
+    name: Enable the ROAMiQ AI pilot
+    description: >-
+      Lab pilot only. An administrator must also enroll in the console and
+      accept storage of questions, answers and bounded evidence before use.
+  ai_cloud_base_url:
+    name: AI pilot development backend
+    description: >-
+      Lab only. Leave empty for the normal Cloud backend. The isolated
+      development address requires separately provisioned AI credentials and
+      fresh consent. Pairing, backups and the remote tunnel are unchanged.
   backup_schedule:
     name: Automatic backups
     description: >-
