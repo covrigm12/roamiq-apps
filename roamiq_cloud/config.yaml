@@ -1,5 +1,5 @@
 name: ROAMiQ Cloud
-version: 0.6.60
+version: 0.6.63
 slug: roamiq_cloud
 description: Secure remote access for your system
 url: https://cloud.roamiq.com
@@ -33,6 +33,11 @@ schema:
   ai_cloud_base_url: "str?"
   ai_thin_request: "bool?"
   allow_insecure_cloud_url: "bool?"
+
+ports:
+  "8129/tcp": null
+ports_description:
+  "8129/tcp": "Connect your AI (local MCP server; turned on from the add-on page)"
 
 hassio_api: true
 hassio_role: admin

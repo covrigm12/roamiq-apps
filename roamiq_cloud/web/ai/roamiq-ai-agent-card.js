@@ -1,56 +1,56 @@
-// ROAMiQ AI chat card: streams answers from the Hub's agent loop.
-// Rules: the UI never waits on anything but the reply stream, Send is never
-// disabled, text is selectable, and approvals are one tap.
+
+
+
 const STREAM = 'application/x-roamiq-stream';
 const KEY = 'roamiq-ai-agent:conversation';
 const PRACTICE = 'roamiq-ai-agent:practice';
 const OFFLINE = 'Couldn\'t reach ROAMiQ AI. Check your connection and try again.';
 const RETRYING = 'Couldn\'t reach your hub, retrying…';
 const NOT_SENT = 'Not sent, tap to resend';
-const RETRIES = 5;   // quiet reconnect tries (2, 4, 8, 16, 30 s apart) before the chat says it's offline
+const RETRIES = 5;
 const SEE_ASK = 'Allow ROAMiQ AI to see your screen? It checks its work on this page only.';
 
 function uuid() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID().replace(/-/g, '');
-  // Plain-HTTP HA is not a secure context; getRandomValues still works.
+
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 function load(key) { try { return localStorage.getItem(key); } catch { return null; } }
-// A request the browser dropped rather than one the hub answered: the phone app went to the background
-// (iOS kills its open requests), the tab slept, Wi-Fi blinked, or the chat let go of a stream itself.
-// Each browser words it differently: WebKit "Load failed" / "The network connection was lost.", Chrome
-// "Failed to fetch", Firefox "NetworkError when attempting…", any of them AbortError. The app's
-// connection rejects with a bare code while it reconnects. None of this is ever shown: the hub keeps
-// the reply and the chat reconnects. Only what the hub itself said (`hub`) is a real message.
-// What the network throws is tagged where it happens (`net()`: the fetch and each read of a reply), so a
-// TypeError from the card's own code is shown once instead of looping the reconnect against the hub.
+
+
+
+
+
+
+
+
 const BROWSER_DROP = /^(load failed|failed to fetch|network ?error|the network connection was lost\.?|networkerror when attempting to fetch resource\.?|the internet connection appears to be offline\.?|cancell?ed)$/i;
 export function dropped(e) {
   if (!e || typeof e !== 'object') return true;
   if (e.hub || e.offline) return false;
   if (e.dropped || e.name === 'AbortError' || e.name === 'NetworkError') return true;
   const message = String(e.message || '');
-  // An untagged TypeError/RangeError/… is a bug unless it is word for word a browser's "the request went away".
+
   if (e instanceof Error && e.name !== 'Error') return BROWSER_DROP.test(message.trim());
   return /load failed|failed to fetch|network|connection|cancel|abort|timed? ?out|offline|fetch|body|stream/i.test(message);
 }
-// Marks whatever a network step rejects with as dropped (see dropped()).
+
 export function net(promise) {
   return promise.catch((e) => {
-    if (e && typeof e === 'object') { try { e.dropped = true; return Promise.reject(e); } catch { /* frozen */ } }
+    if (e && typeof e === 'object') { try { e.dropped = true; return Promise.reject(e); } catch {   } }
     return Promise.reject(Object.assign(new Error(String(e?.message ?? e ?? 'dropped')), { dropped: true }));
   });
 }
-// Words for the owner: the hub's own message, or the fallback for anything the browser threw.
+
 export function said(e, fallback) { return !dropped(e) && e?.message ? e.message : fallback; }
-// Did the hub get this message? By the card's own id when the hub lists them (a repeated "yes" or a photo with no
-// words is still told apart); an older hub without ids: by the last thing the owner said.
+
+
 export function arrived(data, sent) {
   if (Array.isArray(data?.client_ids)) return !!sent.clientId && data.client_ids.includes(sent.clientId);
   const users = (data?.messages || []).filter((m) => m.role === 'user');
   return !!sent.text && users[users.length - 1]?.text === sent.text;
 }
-// "Today 3:12 PM", "Yesterday", "Nov 14" for a chat's last activity (seconds since 1970).
+
 function when(seconds) {
   if (!seconds) return '';
   const d = new Date(seconds * 1000), now = new Date();
@@ -60,7 +60,7 @@ function when(seconds) {
   if (days === 1) return 'Yesterday';
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
-// A JPEG copy of a photo small enough for the AI to look at (long side ≤ 1568 px, under ~380 KB).
+
 async function shrink(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -72,14 +72,14 @@ async function shrink(file) {
       const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', Math.max(0.4, quality)));
-      if (blob && (blob.size <= 380 * 1024 || side < 400)) return blob;   // two fit the hub's 800 KB per-request photo budget
+      if (blob && (blob.size <= 380 * 1024 || side < 400)) return blob;
     }
   } finally { URL.revokeObjectURL(url); }
 }
 
-// ── "what the AI changed", on the dashboard itself ──
-// Cards are found by their config: every card on screen carries the config it was drawn from, so the
-// changed card is the one whose config matches the new one exactly.
+
+
+
 const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]`
   : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : JSON.stringify(v));
 function findCards(configs) {
@@ -94,7 +94,7 @@ function findCards(configs) {
       const cfg = child.config ?? child._config;
       if (cfg && typeof cfg === 'object' && cfg.type && wanted.has(canon(cfg))) {
         const box = child.getBoundingClientRect();
-        if (box.width && box.height) { found.push(child); continue; }  // the outermost match; skip its insides
+        if (box.width && box.height) { found.push(child); continue; }
       }
       if (child.shadowRoot) stack.push(child.shadowRoot);
       stack.push(child);
@@ -105,7 +105,7 @@ function findCards(configs) {
 function onDashboard(change) {
   return location.pathname.split('/')[1] === (change.url_path || 'lovelace');
 }
-// Glows each changed card on screen for a few seconds with the one-line summary of what changed.
+
 function highlightChange(change, tries = 6) {
   if (!change || !onDashboard(change)) return;
   const configs = (change.cards || []).map((c) => c.config).filter(Boolean);
@@ -137,7 +137,7 @@ function highlightChange(change, tries = 6) {
     place();
   }
 }
-// Go to the dashboard (and view) that changed, then glow the change.
+
 function showChange(change) {
   const view = /^views\/(\d+)/.exec(change.cards?.[0]?.path || '')?.[1];
   const path = `/${change.url_path || 'lovelace'}${view !== undefined ? `/${view}` : ''}`;
@@ -148,8 +148,8 @@ function showChange(change) {
   setTimeout(() => highlightChange(change), 600);
 }
 
-// ── What the owner is looking at (Carlos #22) and what's on it (#20) ──
-// The first element matching `selector` anywhere in the app, shadow trees included (bounded).
+
+
 function findDeep(selector, from = document.querySelector('home-assistant'), limit = 3000) {
   if (!from) return null;
   const queue = [from.shadowRoot || from]; let n = 0;
@@ -172,7 +172,7 @@ function allDeep(selector, from, max = 60) {
   }
   return out;
 }
-// "views/1/cards/3": where a card's config sits in the dashboard config (the hub's edit_dashboard paths).
+
 function configPath(config, card) {
   const want = canon(card); let found = null;
   const walk = (node, path) => {
@@ -187,7 +187,7 @@ function configPath(config, card) {
 }
 const cardTitle = (cfg, hass) => String(cfg?.name || cfg?.title || cfg?.heading || hass?.states?.[cfg?.entity]?.attributes?.friendly_name
   || (cfg?.type || 'card').replace(/^custom:/, '')).slice(0, 80);
-// The last card the owner tapped outside the chat, for "this one" (kept 2 minutes).
+
 let lastTap = null;
 if (!window.__roamiqAiTaps) {
   window.__roamiqAiTaps = true;
@@ -220,7 +220,7 @@ function screenInfo(hass) {
 }
 const SECRET = /(?:bearer\s+\S+|eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|(?:password|token|secret|api.?key)\s*[:=]\s*\S+)/gi;
 const redact = (value) => String(value ?? '').replace(SECRET, '[private]').replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email]');
-// Visible text inside a card, shadow trees included (inputs, scripts and media skipped), redacted.
+
 function deepText(root, limit = 300) {
   const out = []; let size = 0;
   const walk = (node) => {
@@ -242,7 +242,7 @@ function deepText(root, limit = 300) {
   walk(root);
   return out.join(' ').slice(0, limit);
 }
-// The first background image drawn in a card (its own surface or a layer just inside it) and whether it loaded.
+
 async function cardBackground(card) {
   const layers = [card, ...allDeep('ha-card, ha-card > *, .card, .bg, [style*="background"]', card, 12)];
   for (const el of layers) {
@@ -257,8 +257,8 @@ async function cardBackground(card) {
   }
   return null;
 }
-// look_at_screen: a structured read of every card on the dashboard view the chat is open on. Settings as
-// rendered, not a picture (html2canvas can't see inside shadow DOM, where every card lives: SCRUM-684).
+
+
 async function readScreen(hass) {
   if (PRIVATE_PAGES.test(location.pathname)) throw new Error('This screen stays private (settings, maps and history are never read).');
   const panel = findDeep('ha-panel-lovelace');
@@ -279,14 +279,14 @@ async function readScreen(hass) {
       error: !!findDeep('hui-error-card', el, 200) || type === 'error',
       font: style.fontFamily.slice(0, 120), text_color: style.color, background_color: style.backgroundColor };
     if (media) row.text = '(camera or map: hidden)';
-    else { row.text = deepText(el); row.background = cardBackground(el); }   // images load in parallel
+    else { row.text = deepText(el); row.background = cardBackground(el); }
     cards.push(row);
   }
   for (const row of cards) if (row.background) row.background = await row.background;
   return { page: location.pathname, view: screenInfo(hass).view || null, cards };
 }
 
-function save(key, value) { try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch { /* private mode */ } }
+function save(key, value) { try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch {   } }
 
 class RoamiqAiAgentCard extends HTMLElement {
   setConfig(config) { this.config = config || {}; }
@@ -295,14 +295,14 @@ class RoamiqAiAgentCard extends HTMLElement {
     this._hass = hass;
     if (!this._built) {
       this._built = true; this.build();
-      // In the console's chat window, typing must land here, not in HA's global shortcuts.
+
       if (this.embedded && !this.floating) requestAnimationFrame(() => this.input.focus());
       this.restore().then(() => this.askSeed());
-      // Attaching saves a file on the hub: an administrator account's (the hub refuses anyone else).
+
       agentLevel(hass).then(() => { const clip = this.shadowRoot?.querySelector('.attach'); if (clip) clip.style.display = agentAdmin ? '' : 'none'; });
     }
   }
-  // Hosted in the ROAMiQ AI console's chat window: `seed` is a question to ask on open, `embedded` adds Close.
+
   set seed(text) { this._seed = text || ''; if (this._built) this.askSeed(); }
   askSeed() {
     const text = this._seed; this._seed = '';
@@ -342,6 +342,13 @@ class RoamiqAiAgentCard extends HTMLElement {
         .steps { align-self:flex-start; font-size:12px; color:var(--secondary-text-color); }
         .steps summary { cursor:pointer; user-select:none; -webkit-user-select:none; padding:0 4px; list-style:none; }
         .steps summary::-webkit-details-marker { display:none; }
+        .steps summary::after { content:' ▸'; }
+        .steps[open] summary::after { content:' ▾'; }
+        .steps summary.busy, .tool.dots { font-size:14px; color:var(--primary-text-color); }
+        .steps summary.busy::before { content:''; display:inline-block; width:9px; height:9px; margin-right:7px;
+          border:2px solid var(--divider-color); border-top-color:var(--primary-color); border-radius:50%; animation:ai-spin 1s linear infinite; }
+        @keyframes ai-spin { to { transform:rotate(360deg); } }
+        @media (prefers-reduced-motion:reduce) { .steps summary.busy::before, .tool.dots::after { animation:none; } }
         .steps[open] summary { margin-bottom:2px; }
         .steps .list { padding-left:12px; display:flex; flex-direction:column; gap:2px; }
         .err { align-self:flex-start; color:var(--error-color); font-size:14px; }
@@ -433,8 +440,8 @@ class RoamiqAiAgentCard extends HTMLElement {
         <form><button class="attach" type="button" aria-label="Attach a photo or PDF" title="Attach a photo or PDF"><ha-icon icon="mdi:paperclip"></ha-icon></button><input class="picker" type="file" accept="image/jpeg,image/png,image/gif,image/webp,application/pdf" multiple hidden><textarea rows="1" placeholder="Ask or tell ROAMiQ AI…"></textarea><button class="send" type="submit">Send</button></form>
       </ha-card>`;
     this.log = root.querySelector('.log');
-    // Stay at the newest message until the owner scrolls up. A chat restored while the panel is still closed (or
-    // not laid out yet) can't scroll then, so it catches up when the log gets its size and when photos load.
+
+
     this._pinned = true;
     this.log.addEventListener('scroll', () => {
       if (this.log.clientHeight) this._pinned = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40;
@@ -446,7 +453,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     this.sheet = root.querySelector('.sheet');
     this.sheet.querySelector('.x').addEventListener('click', () => this.closePage());
     root.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); this.send(); });
-    // Files: the paperclip, dropping onto the chat, or pasting a picture.
+
     this.files = [];
     this.fileBox = root.querySelector('.files');
     const picker = root.querySelector('.picker');
@@ -467,13 +474,13 @@ class RoamiqAiAgentCard extends HTMLElement {
       const pics = [...(e.clipboardData?.files || [])];
       if (pics.length) { e.preventDefault(); pics.forEach((f) => this.attach(f)); }
     });
-    // Keys typed here never reach HA's global shortcuts ("a" = Assist, "c" = command palette).
+
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); }
       else if (e.key === 'Escape' && this.floating) this.dispatchEvent(new CustomEvent('minimize-chat', { bubbles: true, composed: true }));
     });
-    // The box grows with what's typed, up to 120 px, then scrolls (no scrollbar drawn).
+
     this.input.addEventListener('input', () => this.fit());
     root.querySelector('.close')?.addEventListener('click', () => this.dispatchEvent(new CustomEvent('close-chat', { bubbles: true, composed: true })));
     root.querySelector('.min')?.addEventListener('click', () => this.dispatchEvent(new CustomEvent('minimize-chat', { bubbles: true, composed: true })));
@@ -486,8 +493,8 @@ class RoamiqAiAgentCard extends HTMLElement {
     this.practice = load(PRACTICE) === '1';
   }
 
-  // Practice mode: the Hub simulates every change (nothing physical moves) and says what it would have done.
-  // `true`, or { live: ['light'] } to let some domains act for real (used by test runs that restore them).
+
+
   get practice() { return this._practice || false; }
   set practice(value) {
     this._practice = value || false;
@@ -496,7 +503,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     if (button) { button.setAttribute('aria-pressed', String(!!value)); this.shadowRoot.querySelector('.banner').hidden = !value; }
   }
 
-  // ── Hub access through HA ingress (no secrets in the browser) ──
+
   async base() {
     if (this._base) return this._base;
     this._addon = await findHubAddon(this._hass);
@@ -517,27 +524,27 @@ class RoamiqAiAgentCard extends HTMLElement {
       headers: { 'Content-Type': 'application/json', 'X-RoamIQ-Agent': '1', Accept: STREAM, ...(init.headers || {}) } }));
     if (!response.ok) {
       const raw = await response.text().catch(() => '');
-      // Something only an administrator account may do: the hub's plain answer, not a dropped session.
+
       let refusal = null;
-      try { refusal = JSON.parse(raw); } catch { /* not JSON */ }
+      try { refusal = JSON.parse(raw); } catch {   }
       if (response.status === 403 && refusal?.error === 'admin_required') {
         throw Object.assign(new Error(refusal.message || 'Only an administrator account can do that.'), { adminOnly: true, hub: true, status: 403 });
       }
       const denied = response.status === 401 || response.status === 403;
       if (denied && !retried) {
-        // After a while idle the app has already dropped the ingress session: open a new one and ask once more
-        // before showing anything (Carlos #14: the error flashed, then the next try worked).
+
+
         this._base = null; this._sessionAt = 0;
         return this.fetch(path, init, true);
       }
       let message = 'ROAMiQ AI couldn\'t answer. Try again?';
       try { message = JSON.parse(raw).message || message; } catch {
-        // The hub's own refusals are short plain sentences ("Conversation not found"); never a status code.
+
         if (!denied && response.status < 500 && raw && raw.length < 160 && !/<|\d{3}:/.test(raw)) message = raw;
       }
       if (denied) { this._base = null; message = OFFLINE; }
-      // A bare 502/503/504 (no hub JSON) comes from the ingress proxy (the add-on restarting, ingress not up
-      // yet on return): dropped, so the chat retries. Everything else, a 500 included, is the hub's answer.
+
+
       const hubJson = !!refusal && typeof refusal === 'object' && (typeof refusal.message === 'string' || typeof refusal.error === 'string');
       const fromHub = !denied && (![502, 503, 504].includes(response.status) || hubJson);
       throw Object.assign(new Error(message), { offline: denied, hub: fromHub, dropped: !denied && !fromHub, status: response.status });
@@ -547,15 +554,15 @@ class RoamiqAiAgentCard extends HTMLElement {
 
   fit() { const box = this.input; box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight + 2, 120)}px`; }
 
-  // ── rendering ──
-  // Loading the chat: three soft lines that breathe, never an error while the first try is still out.
+
+
   skeleton() {
     this.log.setAttribute('aria-busy', 'true');
     const box = document.createElement('div'); box.className = 'skel'; box.setAttribute('aria-label', 'Loading');
     box.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
     this.log.replaceChildren(box);
   }
-  // The hub couldn't be reached even after a fresh session: one calm line and Try again (warn dot, not red).
+
   offline(retry) {
     this.log.removeAttribute('aria-busy'); this.log.querySelector('.skel')?.remove();
     this.log.querySelectorAll('.offline').forEach((el) => el.remove());
@@ -565,8 +572,8 @@ class RoamiqAiAgentCard extends HTMLElement {
     again.addEventListener('click', () => { row.remove(); retry(); });
     row.append(Object.assign(document.createElement('span'), { textContent: OFFLINE }), again);
   }
-  // A message the hub never got (no turn started): it stays on screen under the owner's words, marked, with a
-  // resend. Never re-read away silently. Survives re-drawing the chat (render() puts it back).
+
+
   notSent(sent) {
     this._unsent ||= [];
     if (!this._unsent.includes(sent)) this._unsent.push(sent);
@@ -589,10 +596,10 @@ class RoamiqAiAgentCard extends HTMLElement {
     this._drawn = null;
     this.stream(sent.start, sent);
   }
-  // The send's connection went away before the hub said it started a turn: it may or may not have arrived.
-  // Ask the hub (once the app is back on screen): there, carry on with the reply; not there, mark it not sent.
+
+
   async checkSent(sent) {
-    if (document.visibilityState === 'hidden') { this._checkSent = sent; return; }   // wake() calls back
+    if (document.visibilityState === 'hidden') { this._checkSent = sent; return; }
     this._checkSent = null;
     let data = null;
     try { data = await net((await this.fetch(`/api/agent/conversations?id=${encodeURIComponent(sent.cid)}`)).json()); } catch { data = null; }
@@ -603,7 +610,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     if (this.cid === sent.cid) this.notSent(sent);
     if (!this.live) this.emit({ phase: 'idle' });
   }
-  // Reconnecting after a dropped reply took more than one try: one calm status line, no button (it keeps trying).
+
   retrying(on) {
     this.log.querySelectorAll('.retrying').forEach((el) => el.remove());
     if (!on) return;
@@ -621,8 +628,8 @@ class RoamiqAiAgentCard extends HTMLElement {
     return el;
   }
 
-  // Links open in a window over the chat (dismiss with Close), so a wall screen never leaves the chat.
-  // Also tidies light markdown the model slips in: **bold**, "- " bullets, "# " headings, [text](url).
+
+
   linkify(el) {
     const lines = el.textContent.split('\n').map((line) => {
       const head = /^\s{0,3}#{1,6}\s+/.test(line);
@@ -651,16 +658,16 @@ class RoamiqAiAgentCard extends HTMLElement {
     a.addEventListener('click', (e) => { e.preventDefault(); this.openPage(url); });
     return a;
   }
-  // A link opens in a new browser tab, so an article never covers the chat (in the side panel it took the whole
-  // panel). Where no tab can open (a wall screen's kiosk app, a blocked popup) it shows in the window over the chat.
+
+
   openPage(url) {
     let u; try { u = new URL(url); } catch { return; }
     if (!/^https?:$/.test(u.protocol)) return;
-    // roamiq.com ".md" sources read better as the article page.
+
     if (/(^|\.)roamiq\.com$/.test(u.hostname) && u.pathname.endsWith('.md')) u.pathname = u.pathname.slice(0, -3);
     let tab = null;
-    try { tab = window.open(u.href, '_blank'); } catch { /* blocked */ }
-    if (tab) { try { tab.opener = null; } catch { /* other origin */ } return; }
+    try { tab = window.open(u.href, '_blank'); } catch {   }
+    if (tab) { try { tab.opener = null; } catch {   } return; }
     this.sheet.querySelector('.host').textContent = u.hostname + u.pathname;
     this.sheet.querySelector('.ext').href = u.href;
     this.sheet.querySelector('iframe').src = u.href;
@@ -668,18 +675,30 @@ class RoamiqAiAgentCard extends HTMLElement {
   }
   closePage() { this.sheet.hidden = true; this.sheet.querySelector('iframe').src = 'about:blank'; }
 
-  // What the chat is doing, for a host that shows it while minimized (the floating chat):
-  // { phase: 'running', step } | { phase: 'approval', items } | { phase: 'done', answered, preview } | { phase: 'navigated', path }.
+
+
   emit(detail) { this.dispatchEvent(new CustomEvent('agent-state', { detail })); }
 
-  // Decide approvals from outside the chat (the floating chat's bubble): same as tapping in the chat.
+
   decide(decisions, note = 'Decided') {
-    const box = this.log.querySelector('.approval');
-    if (box) { box.remove(); this.add('tool', note); }
+    this.dropRows(Object.keys(decisions));
+    this.add('tool', note);
     this.send(decisions);
   }
 
-  // The AI asked to open a screen: switch the app's page once its answer has finished.
+
+  waitingItems() {
+    return [...this.log.querySelectorAll('.approval .row')].map((row) => ({ id: row.dataset.id, label: row.dataset.label }));
+  }
+
+
+  dropRows(ids) {
+    const gone = new Set(ids);
+    for (const row of [...this.log.querySelectorAll('.approval .row')]) if (gone.has(row.dataset.id)) row.remove();
+    for (const box of [...this.log.querySelectorAll('.approval')]) if (!box.querySelector('.row')) box.finish ? box.finish() : box.remove();
+  }
+
+
   navigate() {
     const path = this.go; this.go = null;
     if (!path || !path.startsWith('/') || path.startsWith('//')) return;
@@ -688,11 +707,11 @@ class RoamiqAiAgentCard extends HTMLElement {
     window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
   }
 
-  // Camera snapshots refresh every few seconds while shown; a tap opens the live view.
+
   cameras(ids) {
     this.log.querySelector('.empty')?.remove();
     const grid = document.createElement('div'); grid.className = 'cams';
-    // Only tiles on screen refresh: a long chat on the panel can hold several camera grids.
+
     const seen = new Set();
     const watch = typeof IntersectionObserver === 'function'
       ? new IntersectionObserver((entries) => { for (const e of entries) e.isIntersecting ? seen.add(e.target) : seen.delete(e.target); }) : null;
@@ -715,18 +734,60 @@ class RoamiqAiAgentCard extends HTMLElement {
     if (grid.children.length) { this.log.appendChild(grid); this.scroll(); }
   }
 
-  // Steps the AI took fold into one tappable line ("✓ 4 steps"); while it works, that line says what it's
-  // doing in plain words. The list opens on tap; the same step repeated shows once with "×N".
+
+
+  progressLabel(raw) {
+    const text = String(raw || '').trim().replace(/\s+/g, ' ').replace(/(?:…|\.{3})$/, '');
+    const technical = /[_/\\{}\[\]<>]|\w\.\w|\b(?:API|JSON|YAML|WebSocket|Lovelace|entity|entities|registry|service call|HA|HACS|integration)\b/i;
+    if (/^(?:Reading|Checking|Looking up) (?:a |your )?dashboard$/i.test(text)) return 'Checking your dashboard';
+    if (/^Listing your dashboards$/i.test(text)) return 'Finding your dashboards';
+    if (/^(?:Saving|Changing) a dashboard$/i.test(text)) return 'Updating your dashboard';
+    const friendly = id => {
+      const name = id && this._hass?.states?.[id]?.attributes?.friendly_name;
+      return name && !technical.test(name) ? name : '';
+    };
+    if (/registry|entities|find devices/i.test(text)) return 'Looking through your devices';
+    if (/dashboard|lovelace/i.test(text) && technical.test(text)) return 'Working on your dashboard';
+    if (/^(?:Reading|Checking|Looking up)\b/i.test(text)) {
+      if (/^(?:Reading|Checking|Looking up) (?:sensor\.)?(?:your )?fresh[ _-]?water(?:[ _-]tank)?(?:[ _-](?:level|percent|percentage))?$/i.test(text))
+        return 'Checking your fresh water level';
+      const id = text.match(/^(?:Reading|Checking|Looking up) ([\w]+\.[\w]+)$/i)?.[1];
+      const name = friendly(id);
+      if (name) return 'Checking ' + name;
+      if (technical.test(text)) return 'Checking your devices';
+    }
+    if (/^(?:call service|[\w]+\.\w+\s*→)|\b(?:turn_on|turn_off)\b/i.test(text)) {
+      const id = text.match(/→ (\w+\.\w+)$/)?.[1];
+      const name = friendly(id);
+      const action = text.match(/^\w+\.turn_(on|off)\b/)?.[1];
+      return name && action ? 'Turning ' + action + ' ' + name : 'Sending your request';
+    }
+    if (/^(?:get states|Looking up devices)$/i.test(text)) return 'Checking your devices';
+    if (/^look at screen$/i.test(text)) return 'Checking your screen';
+    if (/^roamiq docs$/i.test(text)) return 'Looking through the ROAMiQ guides';
+    if (/^show cameras$/i.test(text)) return 'Finding your cameras';
+    if (/^list phones$/i.test(text)) return 'Finding your phones';
+    if (/^open page$/i.test(text)) return 'Opening the page';
+    if (/^GET /i.test(text)) return 'Checking your system';
+    if (!text || technical.test(text) || /^(?:web fetch|web search|suggest|remember|forget|search history)$/i.test(text))
+      return 'Working on your request';
+    return text;
+  }
+
+
+
   step(row, status, label, note) {
+    label = this.progressLabel(label);
     let group = this.log.lastElementChild;
     if (!row && !group?.classList.contains('steps')) {
       this.log.querySelector('.empty')?.remove();
       group = document.createElement('details');
       group.className = 'steps';
       group.append(document.createElement('summary'), Object.assign(document.createElement('div'), { className: 'list' }));
+      group.querySelector('summary').setAttribute('aria-live', 'polite');
       this.log.appendChild(group);
     }
-    if (row && !row.isConnected) return row;  // already folded into an earlier identical step
+    if (row && !row.isConnected) return row;
     group = row ? row.closest('details') : group;
     row = row || group.querySelector('.list').appendChild(document.createElement('div'));
     row.className = `tool ${status}`;
@@ -739,28 +800,34 @@ class RoamiqAiAgentCard extends HTMLElement {
       row = prev;
     }
     const count = Number(row.dataset.count || 1);
-    row.textContent = (status === 'running' ? '… ' : status === 'done' ? '✓ ' : status === 'blocked' ? '⊘ ' : '✗ ') + label
-      + (count > 1 ? ` ×${count}` : '') + (note ? ` (${note})` : '');
-    const rows = [...group.querySelectorAll('.list > div')];
-    const total = (list) => list.reduce((n, r) => n + Number(r.dataset.count || 1), 0);
-    const now = rows.filter((r) => r.classList.contains('running'));
-    const failed = total(rows.filter((r) => r.classList.contains('error') || r.classList.contains('blocked')));
-    const steps = total(rows);
-    group.querySelector('summary').textContent = now.length ? `… ${now[now.length - 1].dataset.label}`
-      : `✓ ${steps} step${steps === 1 ? '' : 's'}${failed ? ` · ${failed} didn't work` : ''}`;
+    const reason = status === 'blocked' ? 'Not allowed' : status === 'error' ? 'Couldn’t finish'
+      : status === 'unknown' ? 'Not confirmed' : '';
+    row.textContent = label + (count > 1 ? ` ×${count}` : '') + (reason ? ` — ${reason}` : '')
+      + (note === 'stopped retrying' ? ' (stopped retrying)' : note === 'too big to send in one go' ? ' (too much at once)' : '');
+    this.stepSummary(group);
     this.scroll();
     return row;
   }
 
-  // The turn is over: no step can still be running, even if its last update got lost.
+  stepSummary(group) {
+    const active = [...group.querySelectorAll('div.running')].at(-1);
+    const summary = group.querySelector('summary');
+    summary.className = active ? 'busy' : '';
+    summary.textContent = active ? active.dataset.label + '…'
+      : group.querySelector('div.unknown') ? 'I couldn’t confirm every step'
+      : group.querySelector('div.error, div.blocked') ? 'Some steps didn’t go through'
+      : 'View details';
+  }
+
   settle() {
+
     for (const row of this.log.querySelectorAll('.steps .list > div.running')) {
-      this.step(row, 'done', row.dataset.label, row.dataset.note);
+      this.step(row, 'unknown', row.dataset.label, row.dataset.note);
     }
   }
 
-  // The hub keeps every reply. Coming back to the app (iOS app switch, sleeping tab, back/forward cache)
-  // or HA re-creating the card re-reads the conversation so no answer is ever missing.
+
+
   connectedCallback() {
     if (!this._onWake) {
       this._onWake = (e) => this.wake(e);
@@ -780,32 +847,32 @@ class RoamiqAiAgentCard extends HTMLElement {
   }
   wake(e) {
     if (document.visibilityState === 'hidden') { this._hiddenAt ||= Date.now(); return; }
-    // Moving between screens isn't coming back: it only nudges a reply that's reconnecting or stuck.
+
     if (e?.type === 'location-changed' && !this.live && !this._recovering) return;
     const away = this._hiddenAt ? Date.now() - this._hiddenAt : 0;
     this._hiddenAt = 0;
     if (this._checkSent) { this.checkSent(this._checkSent); return; }
     if (this.live) {
-      // A reply stream that sat in the background may be dead without saying so (iOS freezes the app and
-      // its sockets), or has gone quiet past the hub's 15 s keep-alive: let go of it and re-attach to the turn.
+
+
       if (away > 3000 || Date.now() - (this._heard || Date.now()) > 40000) this.drop();
       return;
     }
     if (this._recovering) this.reconnect();
     else if (Date.now() - (this._syncedAt || 0) > 15000) this.resync();
   }
-  // Let go of every open reply stream; each one ends as dropped and the chat reconnects (the hub keeps the turn).
+
   drop() { for (const c of this._streams || []) c.abort(); }
-  // After a dropped reply: re-read the conversation, which re-attaches to the turn if it is still running,
-  // or shows the finished answer. Waits while the app is in the background (wake() calls back), retries
-  // quietly with backoff, says "retrying" only after a try has really failed, and gives up to the
-  // offline line (with Try again) after RETRIES.
+
+
+
+
   async reconnect(attempt = 0) {
     clearTimeout(this._retry); this._retry = null;
     if (!this._recovering || !this.cid) { this._recovering = false; return; }
     if (document.visibilityState === 'hidden') return;
     const result = await this.resync();
-    if (result === 'busy') return;   // a resync already in flight finishes the job
+    if (result === 'busy') return;
     if (result === 'ok' || this.live) { this.retrying(false); return; }
     if (attempt + 1 >= RETRIES) {
       this.retrying(false);
@@ -816,27 +883,27 @@ class RoamiqAiAgentCard extends HTMLElement {
     this.retrying(true);
     this._retry = setTimeout(() => this.reconnect(attempt + 1), Math.min(30000, 2000 * 2 ** attempt));
   }
-  // 'ok' (drawn, or the hub answered: e.g. that chat is gone), 'failed' (couldn't reach the hub), 'busy'.
+
   async resync() {
     if (!this.cid) return 'ok';
     if (this._resyncing) return 'busy';
     this._resyncing = true;
     try {
       const data = await net((await this.fetch(`/api/agent/conversations?id=${encodeURIComponent(this.cid)}`)).json());
-      if (this.live) return 'ok';  // a reply started streaming meanwhile; it renders itself
+      if (this.live) return 'ok';
       const recovered = this._recovering; this._recovering = false;
-      // Nothing new since the screen was drawn: keep it (no rebuilt log, no camera grids restarting).
+
       if (!data.running_turn && JSON.stringify(data) === this._drawn) { this._syncedAt = Date.now(); this.log.querySelectorAll('.offline').forEach((el) => el.remove()); }
       else this.render(data);
       if (recovered && !data.running_turn && !data.approval?.length) {
-        // The reply finished while the app was away: the floating bubble stops "working" and shows it.
+
         const last = data.messages?.[data.messages.length - 1];
         const answered = last?.role === 'assistant';
         this.emit({ phase: 'done', answered, preview: answered ? last.text || '' : '' });
       }
       return 'ok';
     } catch (e) {
-      // Keep what's on screen. A dropped request tries again; the hub saying no (that chat is gone) doesn't.
+
       const again = dropped(e) || !!e?.offline;
       if (!again && this._recovering) { this._recovering = false; if (!this.live) this.emit({ phase: 'idle' }); }
       return again ? 'failed' : 'ok';
@@ -855,7 +922,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     if (!data.messages?.length) this.log.innerHTML = '<div class="empty">Ask your rig anything.</div>';
     if (data.approval?.length) { this.approval(data.approval); this.emit({ phase: 'approval', items: data.approval }); }
     else if (!data.running_turn && data.messages?.[data.messages.length - 1]?.role === 'assistant') this.feedback();
-    // Messages the hub never got stay at the end, marked (unless the hub has them now).
+
     this._unsent = (this._unsent || []).filter((s) => s.cid !== data.id || !arrived(data, s));
     for (const s of this._unsent) if (s.cid === data.id) this.drawUnsent(s);
     this._pinned = true;
@@ -873,15 +940,15 @@ class RoamiqAiAgentCard extends HTMLElement {
       this.render(await net((await this.fetch(`/api/agent/conversations?id=${encodeURIComponent(this.cid)}`)).json()));
     } catch (e) {
       if (e?.hub && /not found/i.test(e?.message || '')) { this.cid = null; save(KEY, null); this.newChat(); }
-      // The app just came back and its connection isn't up yet: one quiet second try before saying anything.
+
       else if (dropped(e) && !again) setTimeout(() => this.restore(true), 2000);
       else this.offline(() => this.restore());
     }
   }
 
-  // ── attachments: saved on the Hub (dashboards can use them); photos also get a small copy the AI looks at ──
+
   attach(file) {
-    if (!agentAdmin) return;   // dropped or pasted by an account that can't attach (the paperclip is hidden)
+    if (!agentAdmin) return;
     const ok =/^(image\/(jpeg|png|gif|webp)|application\/pdf)$/.test(file.type);
     const item = { name: file.name || 'photo.jpg', ready: null, info: null };
     const chip = document.createElement('span'); chip.className = 'chip busy';
@@ -911,7 +978,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     const files = approvals ? [] : this.files;
     if (!text && !approvals && !files.length) return;
     if (files.length) {
-      // Sent once every file has landed on the Hub (usually already, while the owner typed).
+
       await Promise.all(files.map((f) => f.ready));
       this.files = []; this.fileBox.replaceChildren();
     }
@@ -920,27 +987,28 @@ class RoamiqAiAgentCard extends HTMLElement {
     if (text || attachments.length) { this.input.value = ''; this.fit(); }
     for (const f of files.filter((x) => x.info)) this.fileRow(f.name, f.info.kind, f.thumb || null);
     if (text) this.add('msg user', text, true);
-    this._drawn = null;   // the screen now has more than the last drawn copy
+    this._drawn = null;
     if (!this.cid) { this.cid = uuid(); save(KEY, this.cid); }
-    this.log.querySelectorAll('.approval, .fb, .offline').forEach((el) => el.remove());
-    // What the owner is looking at right now ("this card", "here"); only with words, not approval taps.
+
+    this.log.querySelectorAll('.fb, .offline').forEach((el) => el.remove());
+
     let screen = null;
-    if (text || attachments.length) { try { screen = screenInfo(this._hass); } catch { /* the page isn't readable */ } }
-    // The card's own id for this message: "did it arrive?" asks for it, and a resend reuses it (the hub starts nothing twice).
+    if (text || attachments.length) { try { screen = screenInfo(this._hass); } catch {   } }
+
     const clientId = approvals ? null : uuid();
     const body = JSON.stringify({ conversation_id: this.cid, ...(clientId ? { client_id: clientId } : {}), ...(this.roles ? { rig_roles: this.roles } : {}), practice: this.practice ? { on: true, live: this.practice.live || [] } : { on: false }, ...(text ? { text } : {}), ...(attachments.length ? { attachments } : {}), ...(approvals ? { approvals } : {}), ...(screen ? { screen } : {}) });
-    // Runs in the background; a reply already streaming keeps streaming and this one queues after it.
+
     const start = (signal) => this.fetch('/api/agent/turn', { method: 'POST', body, signal });
-    // Words or files the owner typed: if the hub never starts a turn for them, they stay on screen with a resend.
+
     this.stream(start, approvals ? null : { cid: this.cid, text, start, clientId });
   }
   watch(turnId) { this.stream((signal) => this.fetch(`/api/agent/turn?turn_id=${encodeURIComponent(turnId)}`, { signal })); }
 
-  // look_at_screen: the hub asks this window what's on its screen. With the setting off, the owner is asked
-  // first; Allow turns the setting on and looks, in one tap. The read is settings as rendered, not a picture.
+
+
   async look(item) {
     const answer = (extra) => this.fetch('/api/agent/look', { method: 'POST', headers: { Accept: 'application/json' }, body: JSON.stringify({ id: item.id, ...extra }) }).catch(() => null);
-    // Allow is for this one look; the standing permission is the switch in settings.
+
     if (item.ask && !(await this.askToSee())) return answer({ declined: true });
     try { await answer({ read: await readScreen(this._hass), ...(item.ask ? { allowed_once: true } : {}) }); } catch (e) { answer({ error: e?.message || 'unreadable' }); }
   }
@@ -951,7 +1019,7 @@ class RoamiqAiAgentCard extends HTMLElement {
       const yes = Object.assign(document.createElement('button'), { type: 'button', className: 'yes', textContent: 'Allow' });
       const no = Object.assign(document.createElement('button'), { type: 'button', className: 'no', textContent: 'Not now' });
       const done = (value) => { clearTimeout(timer); box.remove(); this.add('tool', value ? '✓ Allowed this once' : 'Not now'); resolve(value); };
-      // The hub stops waiting after 45 s; the question goes with it.
+
       const timer = setTimeout(() => { box.remove(); resolve(false); }, 44000);
       yes.addEventListener('click', (e) => { e.stopPropagation(); done(true); });
       no.addEventListener('click', (e) => { e.stopPropagation(); done(false); });
@@ -960,29 +1028,47 @@ class RoamiqAiAgentCard extends HTMLElement {
     });
   }
 
-  // `sent` (a message the owner typed): until the hub answers with `turn` (or `queued`), nothing has started;
-  // a failure then never re-reads the chat silently, it keeps the message on screen with a resend.
+
+
   async stream(start, sent = null) {
-    // The chat can let go of this stream (wake(): back from the background); the hub keeps the turn either way.
+
     let started = !sent;
-    let unsure = false;   // the send's connection went away before `turn`: did the hub get it?
+    let unsure = false;
     let duplicate = false;
     const ctrl = new AbortController();
     (this._streams ||= new Set()).add(ctrl);
     this._heard = Date.now();
     const request = start(ctrl.signal);
-    let bubble = null; let working = this.add('tool dots', 'Working', true);
-    let answered = false;   // the turn ended on an answer (not an approval or an error): it can get a thumbs-down
-    const tools = {};
-    // Text that arrived in one network read goes into the bubble at once, as a new text node: no
-    // re-layout of the whole answer per word (the wall panel's WebView feels that on long answers).
+    let bubble = null; let working = this.add('tool dots', 'Let me check', true);
+    working.setAttribute('role', 'status');
+    let slow, between;
+    const stopProgress = () => {
+      clearTimeout(slow);
+      if (between?.isConnected) this.stepSummary(between);
+      between = null;
+    };
+    const progress = (line, label) => {
+      clearTimeout(slow);
+      this.emit({ phase: 'running', step: label + '…' });
+      slow = setTimeout(() => {
+        if (!line.isConnected || ctrl.signal.aborted) return;
+        const waiting = 'Still working on your request';
+        line.textContent = waiting + (line === working ? '' : '…');
+        this.emit({ phase: 'running', step: waiting + '…' });
+      }, 10000);
+    };
+    let answered = false;
+    const tools = Object.create(null);
+
+
     let pending = '';
     const flush = () => { if (pending && bubble) { bubble.append(pending); this.scroll(); } pending = ''; };
-    // A finished answer bubble gets clickable links (not while text is still streaming in).
-    const done = () => { flush(); working?.remove(); working = null; if (bubble) this.linkify(bubble); bubble = null; };
+
+    const done = () => { stopProgress(); flush(); working?.remove(); working = null; if (bubble) this.linkify(bubble); bubble = null; };
     let lost = false;
+    let finished = false;
     this.live = (this.live || 0) + 1;
-    this.emit({ phase: 'running', step: '' });
+    progress(working, working.textContent);
     try {
       const response = await request;
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
@@ -996,79 +1082,113 @@ class RoamiqAiAgentCard extends HTMLElement {
           if (!line.trim()) continue;
           let item; try { item = JSON.parse(line); } catch { continue; }
           if (item.type === 'turn' || item.type === 'queued') started = true;
-          // A resend the hub already had (the first send arrived; its reply didn't): nothing new, show the chat as it is.
+
           if (item.type === 'duplicate') { started = true; duplicate = true; }
           if (item.type === 'turn' && item.conversation_id && item.conversation_id !== this.cid) { this.cid = item.conversation_id; save(KEY, this.cid); if (sent) sent.cid = this.cid; }
           else if (item.type === 'text') {
+            stopProgress();
             working?.remove(); working = null;
             if (!bubble) bubble = this.add('msg assistant', '');
             pending += item.delta; answered = true;
           } else if (item.type === 'retract') {
-            // The hub dropped narration written before a tool step ("Let me check…").
+
             pending = ''; bubble?.remove(); bubble = null; answered = false;
           } else if (item.type === 'tool') {
             done(); answered = false;
             tools[item.id] = this.step(tools[item.id], item.status, item.label, item.note);
-            if (item.status === 'running') this.emit({ phase: 'running', step: item.label });
+            const active = Object.values(tools).reverse().find(row => row.isConnected && row.classList.contains('running'));
+            if (active) progress(active.closest('details').querySelector('summary'), active.dataset.label);
+            else if (tools[item.id].isConnected) {
+
+              between = tools[item.id].closest('details');
+              const line = between.querySelector('summary');
+              line.className = 'busy';
+              line.textContent = 'Putting it all together…';
+              progress(line, 'Putting it all together');
+            }
           } else if (item.type === 'cameras') { done(); this.cameras(item.entity_ids); }
           else if (item.type === 'navigate') { done(); this.go = item.path; }
           else if (item.type === 'look') { done(); this.look(item); }
           else if (item.type === 'changed') { done(); this.changeRow(item.change); this.emit({ phase: 'changed', change: item.change }); }
-          else if (item.type === 'approval') { done(); answered = false; this.approval(item.items); this.emit({ phase: 'approval', items: item.items }); }
+          else if (item.type === 'approval') { done(); answered = false; this.approval(item.items); this.emit({ phase: 'approval', items: this.waitingItems() }); }
+
+          else if (item.type === 'approval_gone') this.dropRows(item.ids || []);
           else if (item.type === 'error') { done(); answered = false; this.add('err', item.message); }
           else if (item.type === 'next_turn') { done(); this.watch(item.turn_id); return; }
           else if (item.type === 'done') {
+            finished = true;
             const preview = answered ? [...this.log.querySelectorAll('.msg.assistant')].pop()?.textContent || '' : '';
             done(); this.settle();
-            const waiting = !!this.log.querySelector('.approval');
-            if (answered && !waiting) this.feedback();
-            if (!waiting) this.emit({ phase: 'done', answered, preview });
+
+            const waiting = this.waitingItems();
+            if (answered) this.feedback();
+            this.emit({ phase: 'done', answered, preview, ...(waiting.length ? { waiting } : {}) });
             this.navigate();
           }
         }
         flush();
       }
-      if (!started) unsure = true;   // the reply ended before the hub said it started anything
+      if (!started) unsure = true;
     } catch (e) {
-      // A dropped stream (app in the background, sleeping tab, Wi-Fi blink) loses nothing: the hub
-      // finishes the turn and the chat reconnects. Its "Load failed" is never shown; only the hub's own words are.
+
+
       if (e?.offline) this.offline(() => this.stream(start, sent));
       else if (!started) {
-        // The hub never started a turn for this message. Its own refusal is shown; either way the message stays.
+
         if (!dropped(e) && e?.message) { this.add('err', e.message); this.notSent(sent); } else unsure = true;
       }
-      // A 404 is a reply that finished between the re-read and re-attaching: re-read once more to show it.
+
       else if (!dropped(e) && e?.message && e.status !== 404) this.add('err', e.message); else lost = true;
     } finally {
       this._streams.delete(ctrl);
       done();
       this.live -= 1;
+      if (!this.live) this.settle();
       if (unsure) this.checkSent(sent);
       else if (duplicate && this.cid === sent?.cid) { this._drawn = null; this.resync(); }
       else if (lost && this.cid) {
-        // Re-read the conversation: it re-attaches to the turn if it's still running, or shows the answer.
-        // Right away when the chat let go itself (the app is back on screen); otherwise give the network a moment.
+
+
         this._base = null; this._recovering = true;
         clearTimeout(this._retry);
         this._retry = setTimeout(() => this.reconnect(), ctrl.signal.aborted ? 0 : 1500);
-      } else if (!this.live && !this.log.querySelector('.approval')) {
-        // Ended without a 'done' (an error the hub reported): not working any more.
-        this.emit({ phase: 'idle' });
+      } else if (!this.live && !finished) {
+
+        const waiting = this.waitingItems();
+        this.emit(waiting.length ? { phase: 'approval', items: waiting } : { phase: 'idle' });
       }
     }
   }
 
+
+
+
   approval(items) {
+    this.dropRows(items.map((i) => i.id));
     const box = this.add('approval', '');
     const decisions = {};
+    box.finish = () => {
+      box.remove();
+      const ids = Object.keys(decisions);
+      if (!ids.length) return;
+      const one = ids.length === 1 && decisions[ids[0]] === true;
+      this.add('tool', one ? `Approved: ${box.labels[ids[0]]}` : 'Decided');
+      this.send(decisions);
+    };
+    box.labels = {};
     for (const item of items) {
+      box.labels[item.id] = item.label;
       const row = document.createElement('div'); row.className = 'row';
+      row.dataset.id = item.id; row.dataset.label = item.label;
       const label = document.createElement('span'); label.textContent = item.label;
       const yes = document.createElement('button'); yes.className = 'yes'; yes.textContent = 'Approve';
       const no = document.createElement('button'); no.className = 'no'; no.textContent = 'Not now';
       const decide = (value) => {
-        decisions[item.id] = value; row.replaceChildren(Object.assign(document.createElement('span'), { textContent: `${value ? '✓' : '✗'} ${item.label}` }));
-        if (Object.keys(decisions).length === items.length) { box.remove(); this.add('tool', value && items.length === 1 ? `Approved: ${item.label}` : 'Decided'); this.send(decisions); }
+        decisions[item.id] = value; row.className = 'decided';
+        row.replaceChildren(Object.assign(document.createElement('span'), { textContent: `${value ? '✓' : '✗'} ${item.label}` }));
+
+        this.emit({ phase: 'approval', items: this.waitingItems() });
+        if (!box.querySelector('.row')) box.finish();
       };
       yes.addEventListener('click', () => decide(true)); no.addEventListener('click', () => decide(false));
       row.append(label, yes, no); box.appendChild(row);
@@ -1083,8 +1203,8 @@ class RoamiqAiAgentCard extends HTMLElement {
     this.log.appendChild(row); this.scroll();
   }
 
-  // A dashboard change the AI just made: one line saying what changed, with Show (go there and glow the
-  // card) and Undo. The changed card also glows right away when it's on screen.
+
+
   changeRow(change) {
     const row = document.createElement('div'); row.className = 'changed';
     row.append(Object.assign(document.createElement('span'), { textContent: `✦ ${change.summary}` }));
@@ -1094,7 +1214,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     undo.addEventListener('click', () => this.undoChange(change, undo));
     row.append(show, undo);
     this.log.appendChild(row); this.scroll();
-    setTimeout(() => highlightChange(change), 1200);  // after the dashboard reloads with the change
+    setTimeout(() => highlightChange(change), 1200);
   }
   async undoChange(change, button) {
     button.disabled = true;
@@ -1109,7 +1229,7 @@ class RoamiqAiAgentCard extends HTMLElement {
 
   newChat() { this.cid = null; save(KEY, null); this._drawn = null; this.log.innerHTML = '<div class="empty">Ask your rig anything.</div>'; }
 
-  // ── settings (behind the gear): plan, what it remembers, past chats, erase everything ──
+
   async openSettings() {
     const body = this.prefs.querySelector('.body');
     body.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Loading…' }));
@@ -1126,7 +1246,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     ]);
     if (this.prefs.hidden) return;
     body.replaceChildren();
-    // Not an administrator account: everything here is shown, nothing here changes (the hub refuses it anyway).
+
     const admin = agentAdmin;
 
     section('Your plan');
@@ -1162,7 +1282,7 @@ class RoamiqAiAgentCard extends HTMLElement {
     const memBox = body.appendChild(el('div'));
     const drawNotes = (list) => {
       memBox.replaceChildren();
-      // Saved notes are administrator-only (the hub sends none to anyone else).
+
       if (!admin) { memBox.appendChild(el('p', { className: 'hint', textContent: 'Only an administrator account can see what ROAMiQ AI remembers.' })); return; }
       if (!list.length) memBox.appendChild(el('p', { className: 'hint', textContent: 'Nothing yet. Say "remember…" in a chat and it will keep it here.' }));
       list.forEach((note, i) => {
@@ -1259,8 +1379,8 @@ class RoamiqAiAgentCard extends HTMLElement {
     eraseBox.appendChild(erase);
   }
 
-  // A quiet thumbs-down under the last finished answer. The hub sends that turn for review, with the
-  // owner's optional "what went wrong" line. Added only once the answer is done, so nothing jumps while streaming.
+
+
   feedback() {
     this.log.querySelectorAll('.fb').forEach((el) => el.remove());
     const cid = this.cid; if (!cid) return;
@@ -1278,7 +1398,7 @@ class RoamiqAiAgentCard extends HTMLElement {
       input.setAttribute('aria-label', 'What went wrong?');
       const sendNote = Object.assign(document.createElement('button'), { type: 'button', className: 'act yes', textContent: 'Send' });
       const skip = Object.assign(document.createElement('button'), { type: 'button', className: 'act no', textContent: 'Skip' });
-      // Keys typed here never reach HA's global shortcuts; Enter sends, Escape skips.
+
       input.addEventListener('keydown', (e) => {
         e.stopPropagation();
         if (e.key === 'Enter') { e.preventDefault(); post(input.value.trim()); } else if (e.key === 'Escape') post('');
@@ -1295,8 +1415,8 @@ if (!customElements.get('roamiq-ai-agent-card')) customElements.define('roamiq-a
 window.customCards = window.customCards || [];
 window.customCards.push({ type: 'roamiq-ai-agent-card', name: 'ROAMiQ AI', description: 'Chat with your rig.' });
 
-// Which entities the console shows for each role ("energy.soc", "climate.interior.entity", …), so the
-// AI answers "the battery" or "cabin temperature" with the same sensors the owner sees.
+
+
 function consoleRoles(config) {
   const roles = {};
   const walk = (value, path) => {
@@ -1311,11 +1431,11 @@ function consoleRoles(config) {
   return Object.keys(roles).length ? roles : null;
 }
 
-// ── Finding the hub's ROAMiQ Cloud add-on and opening an ingress session, for every account ──
-// supervisor/api (list add-ons, read one, open a session) is admin-only, so the chat uses the ingress commands
-// (supervisor/ingress/info + supervisor/ingress/session), which any account may use on an add-on whose panel isn't
-// admin-only. An admin's add-on list still helps find a renamed or local copy; anyone else tries the store copy and
-// any ROAMiQ Cloud page they can see. An older app without the ingress commands falls back to the admin path.
+
+
+
+
+
 const STORE_SLUG = '19057911_roamiq_cloud';
 const HUB_SLUG = /(?:^|_)roamiq_cloud$/;
 const NOT_SET_UP = 'ROAMiQ AI isn\'t set up on this hub yet.';
@@ -1328,7 +1448,7 @@ export async function findHubAddon(hass) {
   try {
     const list = await hass.callWS({ type: 'supervisor/api', endpoint: '/addons', method: 'get' });
     for (const a of list?.addons || list?.data?.addons || []) add(a?.slug);
-  } catch { /* not an admin account: no list */ }
+  } catch {   }
   add(STORE_SLUG);
   for (const [path, panel] of Object.entries(hass.panels || {})) { add(panel?.config?.addon); add(path); }
   const found = [];
@@ -1340,13 +1460,13 @@ export async function findHubAddon(hass) {
     } catch (e) {
       if (e?.code === 'unknown_command') {
         legacy = true;
-        try { const d = await hass.callWS({ type: 'supervisor/api', endpoint: `/addons/${slug}/info`, method: 'get' }); info = d?.data || d; } catch { /* not installed */ }
+        try { const d = await hass.callWS({ type: 'supervisor/api', endpoint: `/addons/${slug}/info`, method: 'get' }); info = d?.data || d; } catch {   }
       } else if (e?.code === 'unauthorized') denied = true;
     }
     if (info && typeof info === 'object') found.push({ slug: info.slug || slug, state: info.state, ingress_url: info.ingress_url, legacy });
   }
   if (!found.length) throw new Error(denied ? NOT_FOR_ACCOUNT : NOT_SET_UP);
-  // A hub can carry a stopped copy (e.g. store + local build): use the one that's running.
+
   const running = found.filter((a) => a.state === 'started');
   if (running.length > 1) throw new Error(TWICE);
   if (!running[0]?.ingress_url) throw new Error(NOT_RUNNING);
@@ -1361,11 +1481,36 @@ export async function openIngressSession(hass, addon) {
   return sid;
 }
 
-// What the owner's plan includes: 'none' (Connect, no plan, not paired, older hub),
-// 'assistant' (Protect: answers) or 'builder' (Genius: answers and changes). Asked of the hub, which
-// asks ROAMiQ Cloud; one check per page every 10 minutes.
-// Every account can ask; only an administrator account can change things (the hub decides and enforces it, this
-// only hides controls that would be refused). An older hub that doesn't say served only admins.
+
+
+
+const hubAccess = { base: null, addon: null, at: 0 };
+export async function agentFetch(hass, path, init = {}, retried = false) {
+  if (!hubAccess.base || Date.now() - hubAccess.at > 10 * 60 * 1000) {
+    hubAccess.addon ||= await findHubAddon(hass);
+    const sid = await openIngressSession(hass, hubAccess.addon);
+    document.cookie = `ingress_session=${sid};path=/api/hassio_ingress/;SameSite=Strict${location.protocol === 'https:' ? ';Secure' : ''}`;
+    hubAccess.base = hubAccess.addon.ingress_url.replace(/\/$/, '');
+    hubAccess.at = Date.now();
+  }
+  const response = await fetch(hubAccess.base + path, { credentials: 'same-origin', cache: 'no-store', ...init,
+    headers: { 'Content-Type': 'application/json', 'X-RoamIQ-Agent': '1', ...(init.headers || {}) } });
+  if ((response.status === 401 || response.status === 403) && !retried) {
+    let body = null;
+    try { body = await response.clone().json(); } catch {   }
+    if (!body?.error) {
+      hubAccess.base = null; hubAccess.addon = null;
+      return agentFetch(hass, path, init, true);
+    }
+  }
+  return response;
+}
+
+
+
+
+
+
 let agentAdmin = true;
 export const isAgentAdmin = () => agentAdmin;
 let levelCheck = null;
@@ -1376,20 +1521,122 @@ export function agentLevel(hass) {
   probe._hass = hass;
   const promise = probe.fetch('/api/agent/status').then((r) => r.json())
     .then((d) => { agentAdmin = d?.admin !== false; return d?.ai === 'assistant' || d?.ai === 'builder' ? d.ai : 'none'; })
-    // A failed check is not an answer: don't keep 'none' for 10 minutes; the next open asks again (Carlos #14).
+
     .catch(() => { if (levelCheck?.promise === promise) levelCheck = null; return 'none'; });
   levelCheck = { at: Date.now(), promise };
   return promise;
 }
 
-// ── The floating chat: one chat for the whole app, so the owner can talk to ROAMiQ AI and watch the rig ──
-// No dimming. Wide screens: a panel docked to the right edge. Phones: a bottom sheet (half height; full while
-// typing). Minimized, it's a bubble showing what the AI is doing, a new answer, or a change that needs an OK.
-// It lives on <body>, outside every dashboard, so it stays (and a reply keeps streaming) across screens.
+
+
+
+
+
+export const SPOT = 'roamiq-ai-float:spot';
+export const MARGIN = 8;
+export const SIDE_GAP = 16;
+const DRAG_PX = 8;
+const NO_SPOT = { left: '', right: '', top: '', bottom: '' };
+
+
+export function readSpot(raw) {
+  let s = raw;
+  try { if (typeof raw === 'string') s = JSON.parse(raw); } catch { return null; }
+  if (!s || (s.side !== 'left' && s.side !== 'right') || !Number.isFinite(s.y)) return null;
+  return { side: s.side, y: Math.max(0, s.y) };
+}
+
+export function clampBox(x, y, size, view) {
+  const i = view.inset || {};
+  const minX = MARGIN + (i.l || 0), maxX = view.w - size.w - MARGIN - (i.r || 0);
+  const minY = MARGIN + (i.t || 0), maxY = view.h - size.h - MARGIN - (i.b || 0);
+  return { x: Math.max(minX, Math.min(x, maxX)), y: Math.max(minY, Math.min(y, maxY)) };
+}
+
+export function placeSpot(spot, size, view) {
+  const i = view.inset || {};
+  const fromSide = SIDE_GAP + ((spot.side === 'left' ? i.l : i.r) || 0);
+  const left = spot.side === 'left' ? fromSide : view.w - size.w - fromSide;
+  const box = clampBox(left, view.h - size.h - spot.y, size, view);
+  return { side: spot.side, x: spot.side === 'left' ? box.x : view.w - size.w - box.x, bottom: view.h - size.h - box.y };
+}
+
+export function snapSpot(x, y, size, view) {
+  const box = clampBox(x, y, size, view);
+  return { side: box.x + size.w / 2 < view.w / 2 ? 'left' : 'right', y: Math.round(view.h - size.h - box.y) };
+}
+function viewNow() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  const inset = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+  probe.remove();
+  return { w: innerWidth, h: innerHeight, inset };
+}
+
+
+
+
+export function dockable(el, home = NO_SPOT) {
+  let drag = null, droppedAt = 0;
+  const place = () => {
+    if (drag?.moving) return;
+    const spot = readSpot(load(SPOT));
+    if (!spot) { Object.assign(el.style, NO_SPOT, home); return; }
+    const r = el.getBoundingClientRect();
+    if (!r.width) return;
+    const p = placeSpot(spot, { w: r.width, h: r.height }, viewNow());
+    Object.assign(el.style, { left: p.side === 'left' ? `${p.x}px` : 'auto', right: p.side === 'right' ? `${p.x}px` : 'auto', top: 'auto', bottom: `${p.bottom}px` });
+  };
+  el.style.touchAction = 'none';
+  el.addEventListener('pointerdown', (e) => {
+    if (drag || e.button > 0) return;
+    droppedAt = 0;
+    const pressed = e.composedPath?.()[0]?.closest?.('button');
+    if (pressed && pressed !== el) return;
+    const r = el.getBoundingClientRect();
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: r.left, y: r.top, left: r.left, top: r.top, size: { w: r.width, h: r.height }, moving: false };
+    try { el.setPointerCapture(e.pointerId); } catch {   }
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.moving && Math.hypot(dx, dy) < DRAG_PX) return;
+    if (!drag.moving) { drag.moving = true; drag.view = viewNow(); }
+    const box = clampBox(drag.left + dx, drag.top + dy, drag.size, drag.view);
+    drag.x = box.x; drag.y = box.y;
+    Object.assign(el.style, { left: `${box.x}px`, top: `${box.y}px`, right: 'auto', bottom: 'auto' });
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (!d.moving) return;
+    const spot = snapSpot(d.x, d.y, d.size, d.view);
+    try { localStorage.setItem(SPOT, JSON.stringify(spot)); } catch {   }
+    droppedAt = Date.now();
+    place();
+    dispatchEvent(new CustomEvent(SPOT, { detail: spot }));
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('click', (e) => {
+    if (Date.now() - droppedAt < 400) { droppedAt = 0; e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  addEventListener('resize', place);
+  addEventListener(SPOT, place);
+  place();
+  return place;
+}
+
+
+
+
+
 const FLOAT = 'roamiq-ai-float';
-const KEEP_MS = 15 * 60 * 1000;   // a chat counts as in progress for 15 minutes after its last activity
-const WIDE = 700;                 // at or above this width: right-side panel; below: bottom sheet
-// Changes simple enough to approve from the bubble; anything that moves, locks, restarts or deletes opens the chat.
+const KEEP_MS = 15 * 60 * 1000;
+const WIDE = 700;
+
 const QUICK = /^(Turn on|Turn off|Set|Press|Heat)\b/;
 
 class RoamiqAiFloat extends HTMLElement {
@@ -1417,7 +1664,8 @@ class RoamiqAiFloat extends HTMLElement {
         * { box-sizing:border-box; }
         .bubble { position:fixed; bottom:calc(20px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; justify-content:center; gap:8px; max-width:min(340px, calc(100vw - 120px));
           padding:10px 16px; min-height:44px; border-radius:22px; border:1px solid var(--divider-color); background:var(--card-background-color, #fff);
-          color:var(--primary-text-color); box-shadow:0 4px 18px rgba(0,0,0,.25); cursor:pointer; font:inherit; text-align:left; }
+          color:var(--primary-text-color); box-shadow:0 4px 18px rgba(0,0,0,.25); cursor:pointer; font:inherit; text-align:left;
+          user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
         .bubble.right { right:96px; }
         .bubble.left { left:16px; }
         .bubble.ask { border-color:#f5a623; box-shadow:0 0 0 2px #f5a62366, 0 4px 18px rgba(0,0,0,.25); border-radius:16px; cursor:default; }
@@ -1441,6 +1689,7 @@ class RoamiqAiFloat extends HTMLElement {
       <div class="sr" aria-live="polite"></div><div class="sr" aria-live="assertive"></div>`;
     this.panel = root.querySelector('.panel');
     this.bubble = root.querySelector('.bubble');
+    this.placeBubble = dockable(this.bubble);
     [this.polite, this.urgent] = root.querySelectorAll('.sr');
     this.state = { running: false, step: '', items: null, unread: false, preview: '', note: '' };
     this.mode = 'closed';
@@ -1452,7 +1701,7 @@ class RoamiqAiFloat extends HTMLElement {
     this.card.addEventListener('agent-state', (e) => this.onState(e.detail));
     this.card.addEventListener('minimize-chat', () => this.minimize());
     this.card.addEventListener('close-chat', () => this.close());
-    // The chat lives outside the app's own page tree: hand its "show this camera" to the app.
+
     this.card.addEventListener('hass-more-info', (e) => {
       e.stopPropagation();
       document.querySelector('home-assistant')?.dispatchEvent(new CustomEvent('hass-more-info', { detail: e.detail, bubbles: true, composed: true }));
@@ -1463,9 +1712,9 @@ class RoamiqAiFloat extends HTMLElement {
     this.panel.addEventListener('focusout', (e) => { if (!this.wide && e.composedPath()[0]?.tagName === 'TEXTAREA' && !e.composedPath()[0].value) this.setSize('half'); });
     this.grab();
     addEventListener('resize', () => this.layout());
-    // Keep the chat's view of the app current (camera tiles, user) on every screen.
+
     this.timer = setInterval(() => this.tick(), 3000);
-    let saved = null; try { saved = JSON.parse(localStorage.getItem(FLOAT) || 'null'); } catch { /* private mode */ }
+    let saved = null; try { saved = JSON.parse(localStorage.getItem(FLOAT) || 'null'); } catch {   }
     this.at = saved?.at || 0;
     if (saved && saved.mode !== 'closed' && Date.now() - this.at < KEEP_MS) this.show('min');
   }
@@ -1475,7 +1724,7 @@ class RoamiqAiFloat extends HTMLElement {
   set hass(hass) { this._hass = hass; if (this.mode !== 'closed') this.card.hass = hass; }
   appHass() { return document.querySelector('home-assistant')?.hass || this._hass; }
 
-  // Swipe the sheet's handle down to make it smaller (full, half, bubble); tap it to switch half/full.
+
   grab() {
     const handle = this.panel.querySelector('.grab'); let y0 = null;
     handle.addEventListener('pointerdown', (e) => { y0 = e.clientY; handle.setPointerCapture(e.pointerId); });
@@ -1494,14 +1743,14 @@ class RoamiqAiFloat extends HTMLElement {
     if (seed) this.card.seed = seed;
     this.state.unread = false; this.state.note = '';
     if (!wasOpen) requestAnimationFrame(() => {
-      // Desktop: type right away. Touch: no keyboard popping up over the rig until they tap the box.
+
       const input = this.card.shadowRoot?.querySelector('textarea');
       if (matchMedia('(pointer: fine)').matches) input?.focus(); else this.card.shadowRoot?.querySelector('.title')?.focus?.();
     });
     this.render();
   }
   minimize() { if (this.mode === 'closed') return; this.show('min'); this.bubble.focus(); }
-  // Closing never throws away a reply in progress or a change waiting for an OK: it minimizes instead.
+
   close() { this.busy ? this.minimize() : this.show('closed'); }
 
   show(mode) {
@@ -1514,7 +1763,7 @@ class RoamiqAiFloat extends HTMLElement {
   }
   touch() {
     if (this.mode !== 'closed') this.at = Date.now();
-    try { localStorage.setItem(FLOAT, JSON.stringify({ mode: this.mode, at: this.at })); } catch { /* private mode */ }
+    try { localStorage.setItem(FLOAT, JSON.stringify({ mode: this.mode, at: this.at })); } catch {   }
   }
 
   layout() {
@@ -1523,26 +1772,30 @@ class RoamiqAiFloat extends HTMLElement {
     this.panel.className = `panel ${wide ? 'wide' : 'sheet'}`;
     this.panel.style.setProperty('--w', innerWidth >= 1280 ? '400px' : '360px');
     this.panel.style.setProperty('--h', this.size === 'full' ? 'calc(100% - 24px)' : '55%');
-    // The ROAMiQ dashboard makes room for the panel; other screens are covered on the right.
+
     dispatchEvent(new CustomEvent(FLOAT, { detail: { visible: this.mode !== 'closed', panel: open && wide ? parseInt(this.panel.style.getPropertyValue('--w'), 10) : 0 } }));
   }
 
   tick() {
     if (this.mode === 'closed') return;
     const hass = this.appHass(); if (hass && hass !== this.card._hass) this.card.hass = hass;
-    // A quiet, minimized chat fades away 15 minutes after its last activity.
+
     if (this.mode === 'min' && !this.busy && Date.now() - this.at > KEEP_MS) this.show('closed');
   }
 
   onState(s) {
     const st = this.state;
-    if (s.phase === 'running') { st.running = true; st.items = null; st.step = s.step || ''; st.note = ''; }
+
+
+    if (s.phase === 'running') { st.running = true; st.step = s.step || ''; st.note = ''; }
     else if (s.phase === 'approval') {
-      st.running = false; st.items = s.items || null;
-      this.urgent.textContent = `ROAMiQ AI needs your OK: ${(s.items || []).map((i) => i.label).join(', ')}`;
-      if (this.mode === 'closed') this.show('min');
+      st.running = false; st.items = s.items?.length ? s.items : null;
+      if (st.items) {
+        this.urgent.textContent = `ROAMiQ AI needs your OK: ${st.items.map((i) => i.label).join(', ')}`;
+        if (this.mode === 'closed') this.show('min');
+      }
     } else if (s.phase === 'done') {
-      st.running = false; st.items = null; st.step = '';
+      st.running = false; st.items = s.waiting?.length ? s.waiting : null; st.step = '';
       if (s.answered) {
         this.polite.textContent = 'ROAMiQ AI replied';
         if (this.mode !== 'open') {
@@ -1553,7 +1806,7 @@ class RoamiqAiFloat extends HTMLElement {
       }
     } else if (s.phase === 'idle') { st.running = false; }
     else if (s.phase === 'navigated') {
-      // On a phone the new screen gets the whole view; the bubble says where it went.
+
       if (!this.wide && this.mode === 'open') { st.note = `Opened ${this.pageName(s.path)}`; this.show('min'); }
     }
     if (s.phase === 'running' && st.wasApproval && !this.wide && this.size === 'full') this.setSize('half');
@@ -1568,7 +1821,9 @@ class RoamiqAiFloat extends HTMLElement {
     return name ? name.charAt(0).toUpperCase() + name.slice(1) : 'the screen';
   }
 
-  render() {
+
+  render() { this.fill(); if (!this.bubble.hidden) this.placeBubble(); }
+  fill() {
     const b = this.bubble, st = this.state;
     b.hidden = this.mode !== 'min';
     b.className = `bubble ${this.wide ? 'right' : 'left'}`;
@@ -1578,7 +1833,7 @@ class RoamiqAiFloat extends HTMLElement {
     const line = (orb, text) => el('div', { className: 'line' }, orb, el('span', { className: 'text', textContent: text }), practice);
     b.onclick = () => this.open(); b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.open(); } };
     b.setAttribute('role', 'button'); b.tabIndex = 0; b.setAttribute('aria-label', 'Open ROAMiQ AI chat');
-    if (st.items?.length) {
+    if (st.items?.length && !st.running) {
       b.classList.add('ask'); b.onclick = null; b.onkeydown = null; b.removeAttribute('role'); b.removeAttribute('aria-label'); b.tabIndex = -1;
       const one = st.items.length === 1 && QUICK.test(st.items[0].label);
       const yes = el('button', { type: 'button', className: 'yes', textContent: one ? 'Approve' : 'Review' });
@@ -1587,7 +1842,7 @@ class RoamiqAiFloat extends HTMLElement {
         const no = el('button', { type: 'button', className: 'no', textContent: 'Not now' });
         kids[1].appendChild(no);
         const { id, label } = st.items[0];
-        // Stays minimized: the owner approved from here to keep watching the rig.
+
         const decide = (e, value) => { e.stopPropagation(); st.items = null; this.card.decide({ [id]: value }, `${value ? 'Approved' : 'Not now'}: ${label}`); this.render(); };
         yes.onclick = (e) => decide(e, true);
         no.onclick = (e) => decide(e, false);
@@ -1603,15 +1858,15 @@ class RoamiqAiFloat extends HTMLElement {
 }
 if (!customElements.get(FLOAT)) customElements.define(FLOAT, RoamiqAiFloat);
 
-// The ROAMiQ AI console card's chat window hosts this card when the plan includes ROAMiQ AI: its "Ask"
-// pill, suggestion chips and settings button open the window, and a chip's question is asked on open.
-// Otherwise (and in demo mode) every method is the console's own, so the dashboard is exactly as before.
+
+
+
 export function installConsoleAgent(Console, html, nothing) {
   const proto = Console.prototype;
   const old = { open: proto._openChat, send: proto._send, overlay: proto._chatOverlay, dock: proto._mvpDock, panel: proto._mvpPanel,
     refresh: proto._mvpRefresh, mic: proto._mvpMicBtn, settings: proto._mvpSettingsOpen };
   const on = (c) => !c._config?.demo && (c._agentLevel === 'assistant' || c._agentLevel === 'builder');
-  // The console's own check runs as always; once the plan says ROAMiQ AI, the agent takes over.
+
   if (old.refresh) proto._mvpRefresh = function () {
     const first = old.refresh.call(this);
     if (!this._config?.demo) {
@@ -1623,8 +1878,8 @@ export function installConsoleAgent(Console, html, nothing) {
     }
     return first;
   };
-  // One floating chat for the whole app. While it shows (open or as a bubble) the Ask pill steps aside, and
-  // while its panel is docked on the right this dashboard narrows to make room instead of being covered.
+
+
   const consoles = new Set();
   let floatState = { visible: false, panel: 0 };
   addEventListener(FLOAT, (e) => {
@@ -1661,7 +1916,7 @@ export function installConsoleAgent(Console, html, nothing) {
   };
   proto._chatOverlay = function () {
     if (!on(this)) return old.overlay ? old.overlay.call(this) : nothing;
-    // The chat itself floats on the page (see RoamiqAiFloat); this keeps it fed with the dashboard's view.
+
     float(this);
     return nothing;
   };

@@ -49,3 +49,5 @@ configuration:
     name: Allow an insecure cloud address
     description: >-
       Development only. Leave off.
+network:
+  8129/tcp: Connect your AI. Reach this system from your own AI app on your home network. Off until you turn it on from the add-on page.
