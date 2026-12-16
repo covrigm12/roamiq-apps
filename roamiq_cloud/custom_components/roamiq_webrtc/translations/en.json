@@ -1,0 +1,8 @@
+{
+  "title": "ROAMiQ Camera Relay",
+  "config": {
+    "abort": {
+      "single_instance_allowed": "ROAMiQ Camera Relay is already set up."
+    }
+  }
+}

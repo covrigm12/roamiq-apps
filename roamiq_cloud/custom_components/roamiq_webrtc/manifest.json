@@ -1,0 +1,14 @@
+{
+  "domain": "roamiq_webrtc",
+  "name": "ROAMiQ Camera Relay",
+  "codeowners": ["@roamiq"],
+  "config_flow": true,
+  "dependencies": ["web_rtc"],
+  "documentation": "https://roamiq.com/support",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://roamiq.com/support",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}
